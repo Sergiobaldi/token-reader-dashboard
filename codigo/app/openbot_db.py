@@ -4,7 +4,7 @@ import json
 import os
 import sqlite3
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +27,29 @@ class OpenBotSession:
     cost: float
     created_at: str  # ISO local datetime
     date: str  # YYYY-MM-DD local
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class OpenBotMessage:
+    id: str
+    session_id: str
+    model_id: str
+    provider: str
+    agent: str
+    input_tokens: int
+    output_tokens: int
+    reasoning_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    total_tokens: int
+    cost: float
+    created_at: str  # ISO local datetime
+    date: str  # YYYY-MM-DD local
+    hour_key: str  # YYYY-MM-DD HH:00 local
+    minute_key: str  # YYYY-MM-DD HH:MM local
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -84,27 +107,43 @@ def _to_float(value: Any) -> float:
         return 0.0
 
 
-def _ms_to_local(ms: Any) -> tuple[str, str]:
-    """Return (iso_local_datetime, yyyy-mm-dd local)."""
+def _ms_to_local_dt(ms: Any) -> datetime | None:
     try:
         n = int(ms)
     except Exception:
-        return ("unknown", "unknown")
+        return None
     if n <= 0:
-        return ("unknown", "unknown")
+        return None
     # epoch milliseconds
     if n > 10_000_000_000:
         seconds = n / 1000.0
     else:
         seconds = float(n)
     try:
-        dt = datetime.fromtimestamp(seconds, tz=timezone.utc).astimezone()
-        return (dt.isoformat(timespec="seconds"), dt.date().isoformat())
+        return datetime.fromtimestamp(seconds, tz=timezone.utc).astimezone()
     except Exception:
+        return None
+
+
+def _ms_to_local(ms: Any) -> tuple[str, str]:
+    """Return (iso_local_datetime, yyyy-mm-dd local)."""
+    dt = _ms_to_local_dt(ms)
+    if dt is None:
         return ("unknown", "unknown")
+    return (dt.isoformat(timespec="seconds"), dt.date().isoformat())
 
 
-def read_openbot_sessions(db_path: Path | None = None) -> list[OpenBotSession]:
+def _connect_readonly(resolved: Path) -> sqlite3.Connection:
+    uri = f"file:{resolved.as_posix()}?mode=ro"
+    try:
+        con = sqlite3.connect(uri, uri=True, timeout=5)
+    except sqlite3.Error as e:
+        raise ValueError(f"Could not open OpenBot database (read-only): {e}")
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def _resolve_db_path(db_path: Path | None = None) -> Path:
     path = (db_path or get_db_path()).expanduser()
     try:
         resolved = path.resolve()
@@ -115,16 +154,13 @@ def read_openbot_sessions(db_path: Path | None = None) -> list[OpenBotSession]:
             f"OpenBot database not found at: {resolved}. "
             f"Set {ENV_DB_PATH} to the correct opencode.db path."
         )
+    return resolved
 
-    # Read-only URI. Never write.
-    uri = f"file:{resolved.as_posix()}?mode=ro"
-    try:
-        con = sqlite3.connect(uri, uri=True, timeout=5)
-    except sqlite3.Error as e:
-        raise ValueError(f"Could not open OpenBot database (read-only): {e}")
 
+def read_openbot_sessions(db_path: Path | None = None) -> list[OpenBotSession]:
+    resolved = _resolve_db_path(db_path)
+    con = _connect_readonly(resolved)
     try:
-        con.row_factory = sqlite3.Row
         cur = con.cursor()
         # Only selected columns. No other columns, no secrets.
         cur.execute(
@@ -176,6 +212,98 @@ def read_openbot_sessions(db_path: Path | None = None) -> list[OpenBotSession]:
         )
     return sessions
 
+
+def _safe_json_obj(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        s = value.strip()
+        if not s:
+            return {}
+        try:
+            obj = json.loads(s)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            return {}
+    return {}
+
+
+def read_openbot_messages(db_path: Path | None = None) -> list[OpenBotMessage]:
+    """Read assistant message token stats only. Degrades to [] if table is missing."""
+    resolved = _resolve_db_path(db_path)
+    con = _connect_readonly(resolved)
+    try:
+        cur = con.cursor()
+        # Only selected columns. Never read message content/text/parts.
+        cur.execute(
+            """
+            SELECT id, session_id, type, time_created, data
+            FROM session_message
+            WHERE type = 'assistant'
+            ORDER BY time_created ASC
+            """
+        )
+        rows = cur.fetchall()
+    except sqlite3.Error as e:
+        msg = str(e).lower()
+        if "no such table" in msg:
+            return []
+        raise ValueError(f"Could not read OpenBot message usage data: {e}")
+    finally:
+        con.close()
+
+    messages: list[OpenBotMessage] = []
+    for row in rows:
+        data = _safe_json_obj(row["data"])
+        # Parse only tokens/model/time/cost/agent.
+        tokens = data.get("tokens") if isinstance(data.get("tokens"), dict) else {}
+        cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
+        model_obj = data.get("model")
+        model_id, provider = parse_model(model_obj)
+        agent = str(data.get("agent")).strip() if data.get("agent") not in (None, "") else "unknown"
+
+        input_tokens = _to_int(tokens.get("input"))
+        output_tokens = _to_int(tokens.get("output"))
+        reasoning_tokens = _to_int(tokens.get("reasoning"))
+        cache_read = _to_int(cache.get("read"))
+        cache_write = _to_int(cache.get("write"))
+        total = input_tokens + output_tokens + reasoning_tokens + cache_read + cache_write
+        cost = _to_float(data.get("cost"))
+
+        # Prefer message time.created/completed from data; fallback to time_created column.
+        time_obj = data.get("time") if isinstance(data.get("time"), dict) else {}
+        ts = time_obj.get("created") or time_obj.get("completed") or row["time_created"]
+        dt = _ms_to_local_dt(ts)
+        if dt is None:
+            created_at, date, hour_key, minute_key = "unknown", "unknown", "unknown", "unknown"
+        else:
+            created_at = dt.isoformat(timespec="seconds")
+            date = dt.date().isoformat()
+            hour_key = dt.strftime("%Y-%m-%d %H:00")
+            minute_key = dt.strftime("%Y-%m-%d %H:%M")
+
+        messages.append(
+            OpenBotMessage(
+                id=str(row["id"]),
+                session_id=str(row["session_id"] or ""),
+                model_id=model_id,
+                provider=provider,
+                agent=agent,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                reasoning_tokens=reasoning_tokens,
+                cache_read_tokens=cache_read,
+                cache_write_tokens=cache_write,
+                total_tokens=total,
+                cost=cost,
+                created_at=created_at,
+                date=date,
+                hour_key=hour_key,
+                minute_key=minute_key,
+            )
+        )
+    return messages
 
 def aggregate_openbot(sessions: list[OpenBotSession]) -> dict[str, Any]:
     total_input = sum(s.input_tokens for s in sessions)
@@ -283,12 +411,113 @@ def aggregate_openbot(sessions: list[OpenBotSession]) -> dict[str, Any]:
     }
 
 
-def build_openbot_response(db_path: Path | None = None, limit_recent: int = 5000) -> dict[str, Any]:
-    path = (db_path or get_db_path()).resolve()
+def _empty_hour_bucket(hour: int) -> dict[str, Any]:
+    return {
+        "hour": hour,
+        "label": f"{hour:02d}:00",
+        "messages": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "total_tokens": 0,
+        "cost": 0.0,
+    }
+
+
+def aggregate_messages(messages: list[OpenBotMessage], now: datetime | None = None) -> dict[str, Any]:
+    now_local = (now or datetime.now().astimezone()).astimezone()
+    today = now_local.date().isoformat()
+    current_hour_key = now_local.strftime("%Y-%m-%d %H:00")
+    current_minute_key = now_local.strftime("%Y-%m-%d %H:%M")
+
+    by_hour_map: dict[int, dict[str, Any]] = {h: _empty_hour_bucket(h) for h in range(24)}
+    by_minute_map: dict[str, dict[str, Any]] = {}
+    for i in range(29, -1, -1):
+        dt = now_local.replace(second=0, microsecond=0) - timedelta(minutes=i)
+        key = dt.strftime("%Y-%m-%d %H:%M")
+        by_minute_map[key] = {"minute_key": key, "label": dt.strftime("%H:%M"), "total_tokens": 0, "messages": 0}
+
+    today_tokens = 0
+    this_hour_tokens = 0
+    this_minute_tokens = 0
+    last_message: dict[str, Any] | None = None
+
+    for m in messages:
+        if m.date == today:
+            today_tokens += m.total_tokens
+            try:
+                hour = int(m.hour_key.split(" ")[1].split(":")[0])
+            except Exception:
+                hour = None
+            if hour is not None and 0 <= hour <= 23:
+                b = by_hour_map[hour]
+                b["messages"] += 1
+                b["input_tokens"] += m.input_tokens
+                b["output_tokens"] += m.output_tokens
+                b["reasoning_tokens"] += m.reasoning_tokens
+                b["cache_read_tokens"] += m.cache_read_tokens
+                b["cache_write_tokens"] += m.cache_write_tokens
+                b["total_tokens"] += m.total_tokens
+                b["cost"] += m.cost
+
+        if m.hour_key == current_hour_key:
+            this_hour_tokens += m.total_tokens
+        if m.minute_key == current_minute_key:
+            this_minute_tokens += m.total_tokens
+        if m.minute_key in by_minute_map:
+            by_minute_map[m.minute_key]["total_tokens"] += m.total_tokens
+            by_minute_map[m.minute_key]["messages"] += 1
+
+        # messages are read ASC; last valid one wins
+        if m.created_at != "unknown":
+            last_message = {
+                "created_at": m.created_at,
+                "model": m.model_id,
+                "provider": m.provider,
+                "total_tokens": m.total_tokens,
+                "input_tokens": m.input_tokens,
+                "output_tokens": m.output_tokens,
+                "cache_read_tokens": m.cache_read_tokens,
+            }
+
+    by_hour = [by_hour_map[h] for h in range(24)]
+    for b in by_hour:
+        b["cost"] = round(float(b["cost"]), 6)
+    by_minute_last30 = list(by_minute_map.values())
+
+    return {
+        "by_hour": by_hour,
+        "by_minute_last30": by_minute_last30,
+        "live": {
+            "today_tokens": today_tokens,
+            "this_hour_tokens": this_hour_tokens,
+            "this_minute_tokens": this_minute_tokens,
+            "last_message": last_message,
+            "last_minute_timestamp": current_minute_key,
+            "updated_at": now_local.isoformat(timespec="seconds"),
+        },
+    }
+
+
+def build_openbot_response(db_path: Path | None = None, limit_recent: int = 5000, now: datetime | None = None) -> dict[str, Any]:
+    path = _resolve_db_path(db_path)
     sessions = read_openbot_sessions(path)
     summary = aggregate_openbot(sessions)
     session_dicts = [s.to_dict() for s in sessions]
     recent = session_dicts[:limit_recent]
+
+    # Messages are optional (older DBs may lack session_message). Degrade gracefully.
+    try:
+        messages = read_openbot_messages(path)
+        message_stats = aggregate_messages(messages, now=now)
+        message_count = len(messages)
+    except ValueError:
+        # table missing handled inside read_openbot_messages; other read errors degrade safely
+        message_stats = aggregate_messages([], now=now)
+        message_count = 0
+
     return {
         "ok": True,
         "source": str(path),
@@ -297,6 +526,9 @@ def build_openbot_response(db_path: Path | None = None, limit_recent: int = 5000
         "sessions": session_dicts,
         "recent_sessions": recent,
         "total_sessions": len(sessions),
+        "message_count": message_count,
+        "by_hour": message_stats["by_hour"],
+        "by_minute_last30": message_stats["by_minute_last30"],
+        "live": message_stats["live"],
         "privacy_note": "Reads local OpenBot session stats only (read-only). No data is sent anywhere.",
     }
-

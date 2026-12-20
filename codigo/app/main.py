@@ -22,7 +22,7 @@ WIDGET_RELEASE_URL = os.getenv(
     "https://github.com/Sergiobaldi/token-reader-dashboard/releases/latest",
 ).strip()
 
-app = FastAPI(title="Token Reader Dashboard", version="2.1.0")
+app = FastAPI(title="Token Reader Dashboard", version="2.2.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1", "http://localhost"],
@@ -84,7 +84,7 @@ def _build_response(records: list[Any], source: str) -> dict[str, Any]:
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"ok": True, "service": "token-reader-dashboard", "version": "2.1.0"}
+    return {"ok": True, "service": "token-reader-dashboard", "version": "2.2.0"}
 
 
 @app.get("/api/config")
@@ -162,4 +162,5 @@ def index() -> FileResponse:
 
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
 

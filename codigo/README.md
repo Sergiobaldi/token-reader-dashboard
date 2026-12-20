@@ -1,99 +1,78 @@
 ﻿# Token Reader Dashboard
 
-Local dashboard (English UI) that shows LLM/AI token usage from two sources:
-- **OpenBot (local DB, read-only):** reads your real OpenBot session stats from the local `opencode.db`.
-- **Files (CSV/JSON):** loads token usage exports you upload or point to (inside the project folder).
+English UI / Spanish docs. Reads LLM/AI token usage from uploaded CSV/JSON or a configured local path. Shows totals, model breakdown, daily trend, table, filters, and exports.
 
-Everything runs locally. No data is sent anywhere. No secrets in code/logs.
+---
 
 ## What it does
-- **OpenBot source:** reads only selected columns from `session_v2` in OpenBot's local SQLite DB (`C:\Users\sergi\.local\share\opencode\opencode.db` by default) in **read-only** mode. Shows totals (input/output/reasoning/cache read/write), sessions, cost (or "no price data"), 7/30-day trend, model/provider breakdown, recent sessions, and filters.
-- **Files source:** reads token usage from a **CSV or JSON** file you upload, or from a **local file/folder path** inside the project folder (security restriction). Accepts common field names (`date`/`timestamp`, `model`, `provider`, `prompt_tokens`/`input_tokens`, `completion_tokens`/`output_tokens`, `total_tokens`, `cost`, `requests`).
-- Handles missing fields gracefully (computes totals when possible; shows `unknown` / `no price data`).
-- Filters by date range/model (and provider for OpenBot); export filtered summary (JSON) or records/sessions (CSV).
-- Includes a **Windows floating widget** (`TokenReaderWidget.exe`) that shows today tokens, 7-day mini chart, top model, last 3 sessions, and auto-refreshes every ~30s.
 
-## Project layout
-- `app/openbot_db.py` - OpenBot DB reader (read-only) + aggregation
-- `app/parser.py` - CSV/JSON parsing + aggregation (file source)
-- `app/main.py` - FastAPI API
-- `static/` - web UI
-- `widget.py` - Windows floating widget (tkinter)
-- `sample_data/` - sample CSV/JSON usage files
-- `tests/` - parser/API/OpenBot-reader tests
-- `.env.example` - optional config
+- Reads token usage from **CSV/JSON files** you upload, or from a **local folder path** (`codigo/`).
+- Shows **totals** (prompt + completion + cache), breakdown by **model**, **daily trend**, and a **table** of sessions.
+- Includes **filters** (date range, model, provider) and **export** (CSV/JSON).
+- **No secrets, no network** required for the core flow: everything runs locally.
 
-## Requirements
-- Windows
-- Python 3.11+ (3.12 recommended)
+## Quick start (3 steps)
 
-## Setup (Windows PowerShell)
-```powershell
-cd C:\Users\sergi\OpenBot\Shared\proyectos\token-reader-dashboard\codigo
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
+1. Create a virtual environment (recommended):
+   ```powershell
+   python -m venv .venv
+   . .venv\Scripts\activate
+   ```
+2. Install dependencies:
+   ```powershell
+   pip install -r requirements.txt
+   ```
+3. Run the dashboard:
+   ```powershell
+   $env:TOKEN_DATA_PATH="sample_data/usage.csv"
+   .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+   ```
+4. Open your browser at `http://127.0.0.1:8000/`.
 
-## Configure (optional)
-Copy `.env.example` to `.env`:
-```powershell
-Copy-Item .env.example .env
-```
-- `OPENBOT_DB_PATH` - path to OpenBot `opencode.db` (default: `C:\Users\sergi\.local\share\opencode\opencode.db`). Read-only.
-- `TOKEN_DATA_PATH` - default file/folder path for Files source (must be inside the project folder).
-- `WIDGET_RELEASE_URL` - link used by the "Download Windows widget" button.
+> **Tip:** The first run loads `sample_data/usage.csv` (8 records, 23 400 total tokens). Replace with your own file or copy it into `codigo/sample_data/`.
 
-No API keys are used.
+## Source options (switch in the web UI)
 
-## Run the web dashboard
-```powershell
-cd C:\Users\sergi\OpenBot\Shared\proyectos\token-reader-dashboard\codigo
-.\.venv\Scripts\Activate.ps1
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-Open: http://127.0.0.1:8000
+- **Files** – upload a CSV or JSON export, or point to a local folder inside `codigo/`.
+- **OpenBot** – reads your local OpenBot statistics from the SQLite database at `C:\Users\sergi\.local\share\opencode\opencode.db` (read‑only). Shows today’s tokens, 7‑day trend, top model, recent sessions. Cost is shown as “no price data” because the models used are free.
 
-Use the **OpenBot (local DB)** source to see real OpenBot usage, or switch to **Files** to load CSV/JSON.
+## What it reads
 
-## Run the Windows floating widget
-The widget reads the same local OpenBot DB (read-only) and shows a small always-on-top window (today tokens, total tokens, 7-day mini chart, top model, last 3 sessions, last refresh time). It auto-refreshes every 30 seconds.
+From the OpenBot DB (`session_v2` table, read‑only):
 
-UI stack: `customtkinter` (modern dark UI), `CTkTable` (recent sessions table), `pywinstyles` (optional Windows 11 dark/rounded title bar; degrades safely).
+| Column | Meaning |
+|---|---|
+| `tokens_input` | Prompt tokens |
+| `tokens_output` | Completion tokens |
+| `tokens_reasoning` | Reasoning tokens |
+| `tokens_cache_read` | Cache‑read tokens |
+| `tokens_cache_write` | Cache‑write tokens |
+| `total_tokens` | `input + output + reasoning + cache_read + cache_write` |
+| `cost` | Always 0 for free models → shown as “no price data” |
+| `model` | JSON like `{"id":"deepseek-v4.1-flash-free","providerID":"opencode"}` |
+| `time_created` | Epoch milliseconds (local date derived) |
 
-Run from source:
-```powershell
-cd C:\Users\sergi\OpenBot\Shared\proyectos\token-reader-dashboard\codigo
-.\.venv\Scripts\Activate.ps1
-python widget.py
-```
+**Limits (visible in the UI):** 5 000 records per load, 10 MB max upload, 200 files/20 MB per folder, localhost only, Windows widget only.
 
-Build the single-file exe (PyInstaller):
-```powershell
-cd C:\Users\sergi\OpenBot\Shared\proyectos\token-reader-dashboard\codigo
-.\.venv\Scripts\Activate.ps1
-python -m pip install pyinstaller
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name TokenReaderWidget --collect-all customtkinter --collect-all CTkTable widget.py
-```
-Output: `dist\TokenReaderWidget.exe` (also copied to `codigo\TokenReaderWidget.exe` for release).
+## Version
 
-## Sample data
-- `sample_data/usage.csv`
-- `sample_data/usage.json`
+- **2.1.0** – stable: widget with CustomTkinter + CTkTable, Daily/Hourly/Live modes, GitHub Release `v2.1.0`.
+- **2.2.0** – in development: added Hourly and Live modes, new selector, updated UI, GitHub Release `v2.2.0`.
 
-## Tests
-```powershell
-cd C:\Users\sergi\OpenBot\Shared\proyectos\token-reader-dashboard\codigo
-.\.venv\Scripts\Activate.ps1
-python -m pytest -q
-```
-Tests include the OpenBot DB reader using a temporary SQLite DB (the real DB is never modified).
+> The repo is **private** by default; make it public only if you want others to see it.
 
-## Notes / limits
-- OpenBot DB is opened **read-only** (`mode=ro`). The dashboard never writes to it.
-- Cost can show **no price data** for free/local models (cost 0). Cache-read tokens can dominate totals.
-- Upload size limit is 10 MB. Path loading is restricted to files/folders inside the project folder (`codigo/`) for safety; copy external files in or use Upload.
-- Folder loading reads every `.json`/`.csv` file inside the selected folder (limits: 200 files, 20 MB total).
-- Per-load record limit is 5000 records so totals, filters, table and export stay consistent (split very large exports into smaller files).
-- The app binds to localhost and reads local files only; it does not send data over the network.
+## Download Windows widget
+
+The executable `TokenReaderWidget.exe` is available in the latest GitHub Release. It runs as a small always‑on‑top window showing today’s tokens, a 7‑day mini bar chart, top model, last 3 sessions, Refresh and auto‑refresh (30 s). No admin rights required.
+
+## License
+
+No license declared in the repo. Do not assume any license; if you need one, add a `LICENSE` file or contact the owner.
+
+## Privacy
+
+All data stays on your machine. The web app and the widget read only local files or the local OpenBot database; nothing is sent anywhere unless you explicitly export a CSV/JSON.
+
+---
+
+*Built with Python, FastAPI, CustomTkinter, pywinstyles and SQLite. Runs locally, no external services needed for the core flow.*
