@@ -1,0 +1,9 @@
+﻿date,model,provider,prompt_tokens,completion_tokens,total_tokens,cost,requests
+2026-12-01,gpt-4o,openai,1200,800,2000,0.0300,3
+2026-12-01,gpt-4o-mini,openai,5000,1200,6200,0.0042,10
+2026-12-02,gpt-4o,openai,900,1100,2000,0.0310,2
+2026-12-02,claude-3-5-sonnet,anthropic,2400,600,3000,0.0210,4
+2026-12-03,claude-3-5-sonnet,anthropic,1800,2200,4000,0.0330,5
+2026-12-03,gpt-4o-mini,openai,3000,700,3700,0.0026,8
+2026-12-04,gpt-4o,openai,,450,0,,1
+2026-12-04,local-llm,local,2000,500,,0.0000,2

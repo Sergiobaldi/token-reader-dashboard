@@ -1,0 +1,126 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Token Reader Dashboard</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">Local AI usage visibility</p>
+        <h1>Token Reader Dashboard</h1>
+        <p class="sub">Load LLM token usage from a JSON/CSV file or a local folder path. Totals, model breakdown, trend, and records stay on your machine.</p>
+      </div>
+      <div class="pill" id="status-pill">Ready</div>
+    </header>
+
+    <section class="panel grid-2">
+      <div>
+        <h2>Load data</h2>
+        <label class="label" for="path-input">Local file or folder path</label>
+        <div class="row">
+          <input id="path-input" class="input" type="text" placeholder="C:\path\to\usage.csv or C:\path\to\logs" />
+          <button id="load-path-btn" class="btn primary">Load path</button>
+        </div>
+        <p class="hint">Tip: set <code>TOKEN_DATA_PATH</code> in <code>.env</code> to prefill this field. Folders load every <code>.json</code>/<code>.csv</code> inside.</p>
+
+        <div class="divider"><span>or</span></div>
+
+        <label class="label" for="file-input">Upload a JSON/CSV file</label>
+        <div class="row">
+          <input id="file-input" class="input" type="file" accept=".json,.csv" />
+          <button id="upload-btn" class="btn">Upload file</button>
+        </div>
+        <p class="hint">Upload limit: 10 MB. For larger exports, use a local path.</p>
+        <div id="message" class="message" role="status" aria-live="polite"></div>
+      </div>
+
+      <div>
+        <h2>Filters</h2>
+        <div class="filters">
+          <div>
+            <label class="label" for="model-filter">Model</label>
+            <select id="model-filter" class="input"><option value="all">All models</option></select>
+          </div>
+          <div>
+            <label class="label" for="from-date">From</label>
+            <input id="from-date" class="input" type="date" />
+          </div>
+          <div>
+            <label class="label" for="to-date">To</label>
+            <input id="to-date" class="input" type="date" />
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px;">
+          <button id="apply-filters" class="btn">Apply filters</button>
+          <button id="clear-filters" class="btn ghost">Clear</button>
+          <button id="export-json" class="btn ghost">Export summary (JSON)</button>
+          <button id="export-csv" class="btn ghost">Export records (CSV)</button>
+        </div>
+        <p class="hint" id="source-label">Source: none loaded.</p>
+      </div>
+    </section>
+
+    <section class="cards">
+      <div class="card"><div class="card-label">Total tokens</div><div class="card-value" id="kpi-total">-</div><div class="card-note" id="kpi-total-note">prompt + completion</div></div>
+      <div class="card"><div class="card-label">Prompt tokens</div><div class="card-value" id="kpi-prompt">-</div><div class="card-note">input</div></div>
+      <div class="card"><div class="card-label">Completion tokens</div><div class="card-value" id="kpi-completion">-</div><div class="card-note">output</div></div>
+      <div class="card"><div class="card-label">Requests / records</div><div class="card-value" id="kpi-requests">-</div><div class="card-note" id="kpi-records">0 records</div></div>
+      <div class="card"><div class="card-label">Total cost</div><div class="card-value" id="kpi-cost">-</div><div class="card-note" id="kpi-cost-note">when provided</div></div>
+    </section>
+
+    <section class="panel grid-2">
+      <div>
+        <div class="panel-head">
+          <h2>Token trend</h2>
+          <span class="muted">by day</span>
+        </div>
+        <div class="chart-wrap">
+          <svg id="trend-chart" viewBox="0 0 760 300" preserveAspectRatio="none" aria-label="Token trend chart"></svg>
+        </div>
+        <div class="legend"><span class="dot prompt"></span>Prompt <span class="dot completion"></span>Completion <span class="dot total"></span>Total</div>
+      </div>
+      <div>
+        <div class="panel-head">
+          <h2>Breakdown by model</h2>
+          <span class="muted">total tokens</span>
+        </div>
+        <div id="model-bars" class="bars"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Records</h2>
+        <span class="muted" id="table-count">0 rows</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Model</th>
+              <th>Provider</th>
+              <th class="num">Prompt</th>
+              <th class="num">Completion</th>
+              <th class="num">Total</th>
+              <th class="num">Cost</th>
+              <th class="num">Requests</th>
+              <th>Source</th>
+            </tr>
+          </thead>
+          <tbody id="records-body">
+            <tr><td colspan="9" class="empty">No data loaded yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="footer">Runs locally. No data is sent anywhere. Missing values are shown as “unknown”.</footer>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

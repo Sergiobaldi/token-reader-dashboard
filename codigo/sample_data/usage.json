@@ -1,0 +1,6 @@
+﻿[
+  {"date": "2026-12-05", "model": "gpt-4o", "provider": "openai", "prompt_tokens": 1500, "completion_tokens": 500, "total_tokens": 2000, "cost": 0.02, "requests": 2},
+  {"date": "2026-12-05", "model": "claude-3-5-sonnet", "provider": "anthropic", "prompt_tokens": 700, "completion_tokens": 1300, "total_tokens": 2000, "cost": 0.018, "requests": 3},
+  {"date": "2026-12-06", "model": "gpt-4o-mini", "provider": "openai", "input_tokens": 4000, "output_tokens": 1000, "cost": 0.003, "requests": 6},
+  {"timestamp": "2026-12-06T10:30:00Z", "model": "local-llm", "total_tokens": 900, "requests": 1}
+]
