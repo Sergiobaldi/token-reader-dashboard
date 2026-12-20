@@ -1,63 +1,46 @@
-﻿# Estado - Token Reader Dashboard
+﻿# Estado - Token Reader Dashboard (v2)
 
 ## Estado
-MVP completado y funcionando localmente (Windows, Python/FastAPI + UI web estática).
+v2 implementada y probada localmente (Windows, Python/FastAPI + UI web estática + widget Windows).
 
-## Qué funciona
-- Carga de uso de tokens desde archivo local `.json` o `.csv` (subida o ruta local).
-- Carga desde una carpeta local (lee todos los `.json`/`.csv` dentro, con límites de seguridad/tamaño).
-- Campos aceptados (nombres comunes): date/timestamp, model, provider, prompt/input tokens, completion/output tokens, total_tokens, cost, requests.
-- Manejo de faltantes: calcula `total_tokens` cuando hay prompt+completion; muestra `unknown` cuando falta.
-- Dashboard: totales (tokens/requests/costo cuando existe), desglose por modelo, tendencia diaria (gráfica) y tabla de registros.
-- Filtros por modelo y rango de fechas; exportar resumen (JSON) y registros filtrados (CSV).
-- Errores claros para ruta/archivo inválido, formato no soportado o archivo vacío.
-- Sin secretos en código/logs. Sin red para el flujo principal (lee archivos locales). Sin GPU.
+## Qué incluye v2
+- Fuente **OpenBot (local DB, solo lectura)**: endpoint `/api/openbot-usage` lee `C:\Users\sergi\.local\share\opencode\opencode.db` (o `OPENBOT_DB_PATH`) en modo `file:...?mode=ro`, solo columnas `id, model, agent, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, time_created` de `session_v2`. Parsea `model` JSON, agrupa por día/modelo/proveedor, devuelve totales, cache separada, coste (0 = no price data), sesiones recientes y `last_updated`. Nunca escribe en la BD.
+- Fuente **Files (CSV/JSON)** se mantiene (upload o ruta local dentro de la carpeta del proyecto).
+- UI web en inglés más rica: switch OpenBot/Files, tarjetas (total/input/output/cache read/sesiones/coste), tendencia 7/30 días, desglose por modelo, tabla de sesiones recientes, filtros fecha/modelo/proveedor, Refresh, aviso "runs locally, no data sent anywhere". Botón "Download Windows widget" al latest release.
+- Widget flotante Windows (`widget.py`, tkinter, always-on-top): hoy, mini barras 7 días, top model, últimas 3 sesiones, hora de actualización, Refresh y auto-refresh ~30s. Compilado a `TokenReaderWidget.exe` (PyInstaller onefile).
 
-## Correcciones aplicadas (verificación)
-- `/api/load-path` ahora solo permite rutas dentro de la carpeta del proyecto (`codigo/`); rutas fuera (p. ej. `..`) se rechazan con 400 y mensaje claro. `TOKEN_DATA_PATH` se prellena solo si apunta dentro del proyecto.
-- Consistencia de totales/filtros/export: se aplica un límite de carga (5000 registros por carga) y se rechaza con error claro si se supera; así el resumen, la tabla, filtros y export usan el mismo conjunto (sin truncado silencioso).
-- Carpeta: tope de 200 archivos y 20 MB totales al cargar carpeta.
-- Parseo de costo acepta valores tipo `$1.25`; filtro de fecha excluye registros con fecha `unknown` cuando hay rango.
-
-## Cómo ejecutar (Windows PowerShell)
+## Cómo ejecutar
+Web:
 ```powershell
 cd C:\Users\sergi\OpenBot\Shared\proyectos\token-reader-dashboard\codigo
-py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
-Abrir: http://127.0.0.1:8000
-
-Opcional: copiar `.env.example` a `.env` y definir `TOKEN_DATA_PATH` para precargar una ruta local (debe estar dentro de la carpeta del proyecto).
+Widget (desde código): `python widget.py` (con el venv activo). Exe: `dist\TokenReaderWidget.exe` / `codigo\TokenReaderWidget.exe`.
 
 ## Prueba real / evidencia
-Ejecutado en esta máquina (Windows, Python 3.12.10) dentro de la carpeta del proyecto:
+Ejecutado en esta máquina (Windows, Python 3.12.10, venv del proyecto):
 
-1) Tests automatizados (parseo/agregación/API + seguridad/límites):
-- Comando: `.\.venv\Scripts\python -m pytest -q`
-- Resultado: `21 passed, 1 warning in 0.76s` (warning de deprecación de dependencia starlette/anyio, no funcional)
+1) Tests automatizados (parser + API + lector OpenBot con SQLite temporal): `.\.venv\Scripts\python -m pytest -q`
+- Resultado: `27 passed, 1 warning in 0.82s` (warning deprecación starlette/anyio, no funcional).
 
-2) Prueba real de parseo con los datos de ejemplo:
-- Comando: carga `sample_data/usage.csv` con el parser y agrega.
-- Resultado: `csv_records=8 total_tokens=23400 requests=35 cost=0.1218 models=['gpt-4o-mini','claude-3-5-sonnet','gpt-4o','local-llm']`
+2) Prueba real `/api/openbot-usage` contra la BD local real (read-only):
+- Resultado resumido: status 200, sessions=30, input=6106783, output=654903, reasoning=603535, cache_read=117727587, cache_write=0, total=125092808, cost=0.0, has_price_data=False, models=5, top_model=opencode/deepseek-v4.1-flash-free, last_updated=2026-12-20T17:28:16-04:00.
+- Comparación con la referencia medida antes (30 sesiones, input 6,067,753, output 626,337, cache read 115,628,387, cost 0.0): mismas 30 sesiones y cost 0.0; los totales subieron ligeramente porque hubo actividad reciente (last_updated 2026-12-20), coherente con el mismo origen de datos.
 
-3) Prueba real de la app (servidor local + API):
-- Comando: iniciar `uvicorn` en `127.0.0.1:8765` y consultar `/api/health` y `/api/load-path` (cargando `sample_data/usage.csv`).
-- Resultado: health `{"ok":true,"service":"token-reader-dashboard"}`; load-path `records=8 total_tokens=23400 cost=0.1218 source=...\sample_data\usage.csv`
+3) Seguridad (repro verificador anterior, sigue corregido): `POST /api/load-path` con `{"path":".."}` => 400 `Access denied: only paths inside the project folder are allowed (...)`.
 
-4) Repro de seguridad (verificador, corregido): `POST /api/load-path` con `{"path":".."}` 
-- Resultado: `status=400 body={"detail":"Access denied: only paths inside the project folder are allowed (C:\\Users\\sergi\\OpenBot\\Shared\\proyectos\\token-reader-dashboard\\codigo). Move/copy the file into the project folder or use Upload."}`
+4) Widget exe: compilado con PyInstaller (`TokenReaderWidget.exe`, ~18.2 MB) en `codigo/dist/TokenReaderWidget.exe` y copiado a `codigo/TokenReaderWidget.exe`. Lee la misma BD read-only (mismo lector).
 
 ## Archivos clave
-- Código/API: `codigo/app/main.py`, `codigo/app/parser.py`
-- UI: `codigo/static/index.html`, `codigo/static/app.js`, `codigo/static/styles.css`
-- Datos de ejemplo: `codigo/sample_data/usage.csv`, `codigo/sample_data/usage.json`
-- Tests: `codigo/tests/test_parser.py`, `codigo/tests/test_api.py`
-- Docs/config: `codigo/README.md`, `codigo/.env.example`, `codigo/requirements.txt`
+- `codigo/app/openbot_db.py` (lector BD read-only + agregación)
+- `codigo/app/main.py` (API, incluye `/api/openbot-usage`)
+- `codigo/static/index.html`, `codigo/static/app.js`, `codigo/static/styles.css` (UI v2)
+- `codigo/widget.py` (widget flotante)
+- `codigo/tests/test_openbot_db.py` (tests con BD temporal)
+- `codigo/README.md`, `codigo/.env.example`
 
-## Limitaciones conocidas
-- Límite de subida 10 MB y límite de carga 5000 registros por carga (para mantener consistencia de totales/filtros/export).
-- Carga por ruta local restringida a la carpeta del proyecto `codigo/` (seguridad); para archivos externos usar Upload o copiar el archivo dentro del proyecto.
-- No hay autenticación (pensado para uso local en 127.0.0.1).
+## Limitaciones
+- Coste 0 / "no price data" en modelos gratis; cache read domina el total (se muestra separado).
+- El lector solo lee columnas de estadísticas de `session_v2`; no escribe ni expone otras columnas.
+- Carga por ruta de archivos restringida a la carpeta del proyecto (seguridad); límite 5000 registros por carga.

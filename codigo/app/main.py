@@ -10,14 +10,19 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .openbot_db import ENV_DB_PATH, build_openbot_response, get_db_path
 from .parser import MAX_TOTAL_RECORDS, aggregate, load_records_from_path, load_records_from_upload
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 DEFAULT_DATA_PATH = os.getenv("TOKEN_DATA_PATH", "").strip()
 ALLOWED_ROOT = BASE_DIR.resolve()
+WIDGET_RELEASE_URL = os.getenv(
+    "WIDGET_RELEASE_URL",
+    "https://github.com/Sergiobaldi/token-reader-dashboard/releases/latest",
+).strip()
 
-app = FastAPI(title="Token Reader Dashboard", version="1.0.0")
+app = FastAPI(title="Token Reader Dashboard", version="2.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1", "http://localhost"],
@@ -79,7 +84,7 @@ def _build_response(records: list[Any], source: str) -> dict[str, Any]:
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"ok": True, "service": "token-reader-dashboard"}
+    return {"ok": True, "service": "token-reader-dashboard", "version": "2.0.0"}
 
 
 @app.get("/api/config")
@@ -98,7 +103,22 @@ def config() -> dict[str, Any]:
         "supported_formats": [".json", ".csv"],
         "notes": "Set TOKEN_DATA_PATH in .env to prefill a local file/folder path (must be inside the project folder).",
         "path_policy": "For security, /api/load-path only reads files/folders inside the project folder.",
+        "openbot_db_env": ENV_DB_PATH,
+        "openbot_db_configured": bool(os.getenv(ENV_DB_PATH, "").strip()) or get_db_path().exists(),
+        "widget_release_url": WIDGET_RELEASE_URL,
     }
+
+
+@app.get("/api/openbot-usage")
+def openbot_usage() -> dict[str, Any]:
+    try:
+        return build_openbot_response(get_db_path())
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Could not read OpenBot usage: {e}")
 
 
 @app.post("/api/load-path")

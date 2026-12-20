@@ -73,3 +73,21 @@ def test_bad_path_returns_404_inside_project(monkeypatch, tmp_path):
 def test_bad_upload_returns_400():
     r = client.post('/api/upload', files={'file': ('usage.txt', b'hello', 'text/plain')})
     assert r.status_code == 400
+
+
+def test_openbot_usage_endpoint_with_temp_db(monkeypatch, tmp_path):
+    import sqlite3
+    db = tmp_path / "opencode.db"
+    con = sqlite3.connect(db)
+    cur = con.cursor()
+    cur.execute("""CREATE TABLE session_v2 (id TEXT,title TEXT,model TEXT,agent TEXT,cost REAL,tokens_input INTEGER,tokens_output INTEGER,tokens_reasoning INTEGER,tokens_cache_read INTEGER,tokens_cache_write INTEGER,time_created INTEGER,time_updated INTEGER)""")
+    cur.execute("""INSERT INTO session_v2 VALUES ('s1','t','{"id":"big-pickle","providerID":"opencode"}','a',0.0,100,20,0,500,0,1767225600000,1767225600000)""")
+    con.commit(); con.close()
+    monkeypatch.setenv('OPENBOT_DB_PATH', str(db))
+    r = client.get('/api/openbot-usage')
+    assert r.status_code == 200
+    data = r.json()
+    assert data['ok'] is True
+    assert data['summary']['totals']['sessions'] == 1
+    assert data['summary']['totals']['total_tokens'] == 620
+    assert data['summary']['totals']['cache_read_tokens'] == 500

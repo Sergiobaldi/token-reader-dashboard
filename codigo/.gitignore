@@ -3,3 +3,8 @@
 .venv/
 .env
 .pytest_cache/
+build/
+dist/
+*.spec
+TokenReaderWidget.exe
+_tmp_*.py
