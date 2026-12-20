@@ -1,78 +1,143 @@
 ﻿# Token Reader Dashboard
 
-English UI / Spanish docs. Reads LLM/AI token usage from uploaded CSV/JSON or a configured local path. Shows totals, model breakdown, daily trend, table, filters, and exports.
+Panel local (interfaz en inglés) para ver cuántos tokens de IA usas. Un "token" es una pieza pequeña de texto; los modelos de IA cuentan el consumo en tokens.
 
----
+Está pensado para personas que usan OpenBot en Windows y quieren ver su consumo real sin enviar datos a ningún sitio.
 
-## What it does
+## Qué hace
 
-- Reads token usage from **CSV/JSON files** you upload, or from a **local folder path** (`codigo/`).
-- Shows **totals** (prompt + completion + cache), breakdown by **model**, **daily trend**, and a **table** of sessions.
-- Includes **filters** (date range, model, provider) and **export** (CSV/JSON).
-- **No secrets, no network** required for the core flow: everything runs locally.
+- **Fuente OpenBot (base de datos local, solo lectura):** lee las estadísticas reales de sesiones de OpenBot desde la base local `opencode.db` de tu equipo. No la modifica ni la borra.
+- **Fuente Archivos (CSV/JSON):** carga exportaciones de uso de tokens que tú subes o que indicas con una ruta. Solo acepta archivos CSV o JSON con datos de uso (no se conecta a otros proveedores).
+- **Widget de Windows:** una ventana pequeña que se queda siempre visible y muestra el uso (hoy, total, modelo principal, gráfico y últimas sesiones). Se actualiza sola.
+- Todo corre en tu equipo (`localhost`, tu propia máquina). No se envían datos a internet.
 
-## Quick start (3 steps)
+## Inicio rápido (3 pasos)
 
-1. Create a virtual environment (recommended):
+> Estos pasos se ejecutan desde la carpeta `codigo/` del proyecto. Necesitas Windows y Python 3.11 o superior (recomendado 3.12).
+
+1. **Crear el entorno e instalar dependencias** (PowerShell):
    ```powershell
-   python -m venv .venv
-   . .venv\Scripts\activate
-   ```
-2. Install dependencies:
-   ```powershell
+   cd ruta\a\token-reader-dashboard\codigo
+   py -3.12 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
    pip install -r requirements.txt
    ```
-3. Run the dashboard:
+2. **Arrancar el panel:**
    ```powershell
-   $env:TOKEN_DATA_PATH="sample_data/usage.csv"
-   .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+   python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
    ```
-4. Open your browser at `http://127.0.0.1:8000/`.
+3. **Abrir en el navegador:** http://127.0.0.1:8000  
+   Elige la fuente **OpenBot (local DB)** para ver tu uso real, o **Files (CSV / JSON)** para cargar tus propios archivos.
 
-> **Tip:** The first run loads `sample_data/usage.csv` (8 records, 23 400 total tokens). Replace with your own file or copy it into `codigo/sample_data/`.
+## Configuración (opcional)
 
-## Source options (switch in the web UI)
+El programa lee la configuración desde **variables de entorno** (valores que se definen en la terminal antes de arrancar). No lee automáticamente el archivo `.env`.
 
-- **Files** – upload a CSV or JSON export, or point to a local folder inside `codigo/`.
-- **OpenBot** – reads your local OpenBot statistics from the SQLite database at `C:\Users\sergi\.local\share\opencode\opencode.db` (read‑only). Shows today’s tokens, 7‑day trend, top model, recent sessions. Cost is shown as “no price data” because the models used are free.
+- `OPENBOT_DB_PATH`: ruta del archivo `opencode.db` de OpenBot. Si no la defines, usa la ruta por defecto de esta instalación: `C:\Users\sergi\.local\share\opencode\opencode.db`. Esa ruta es de este equipo; en otro equipo debes ajustarla.
+- `TOKEN_DATA_PATH`: ruta inicial para la fuente "Archivos" (debe estar dentro de la carpeta `codigo/`).
+- `WIDGET_RELEASE_URL`: enlace que usa el botón "Download Windows widget".
 
-## What it reads
+Ejemplo en PowerShell (antes de arrancar):
+```powershell
+$env:OPENBOT_DB_PATH = "C:\Users\TU_USUARIO\.local\share\opencode\opencode.db"
+```
 
-From the OpenBot DB (`session_v2` table, read‑only):
+El archivo `.env.example` es solo una plantilla de referencia. Si quieres usarlo, copia sus valores y defínelos como variables de entorno (o cárgalos en la terminal) antes de ejecutar el programa.
 
-| Column | Meaning |
+No se usan claves de API.
+
+## Qué datos lee (fuente OpenBot)
+
+Lee solo columnas de estadísticas de la tabla `session_v2` de `opencode.db`, en modo **solo lectura** (`mode=ro`, el programa no escribe).
+
+| Dato | Detalle |
 |---|---|
-| `tokens_input` | Prompt tokens |
-| `tokens_output` | Completion tokens |
-| `tokens_reasoning` | Reasoning tokens |
-| `tokens_cache_read` | Cache‑read tokens |
-| `tokens_cache_write` | Cache‑write tokens |
-| `total_tokens` | `input + output + reasoning + cache_read + cache_write` |
-| `cost` | Always 0 for free models → shown as “no price data” |
-| `model` | JSON like `{"id":"deepseek-v4.1-flash-free","providerID":"opencode"}` |
-| `time_created` | Epoch milliseconds (local date derived) |
+| Tabla | `session_v2` (y, cuando existe, mensajes de `session_message` para los modos por hora/en vivo del widget) |
+| Columnas usadas | `id`, `model`, `agent`, `cost`, `tokens_input`, `tokens_output`, `tokens_reasoning`, `tokens_cache_read`, `tokens_cache_write`, `time_created` |
+| Cálculo del total | `total = entrada + salida + razonamiento + caché leída + caché escrita` (por eso la caché leída puede dominar el total) |
+| Coste | Si el modelo no reporta precio, el coste aparece como 0 / "no price data" (sin datos de precio) |
 
-**Limits (visible in the UI):** 5 000 records per load, 10 MB max upload, 200 files/20 MB per folder, localhost only, Windows widget only.
+No expone otras columnas ni el contenido completo de la base de datos.
 
-## Version
+## Fuente "Archivos" (CSV/JSON propios)
 
-- **2.1.0** – stable: widget with CustomTkinter + CTkTable, Daily/Hourly/Live modes, GitHub Release `v2.1.0`.
-- **2.2.0** – in development: added Hourly and Live modes, new selector, updated UI, GitHub Release `v2.2.0`.
+- Acepta archivos `.csv` o `.json` que tú exportaste o preparaste.
+- Reconoce nombres de columnas comunes: fecha (`date`/`timestamp`), modelo, proveedor, tokens de entrada/salida, total, coste y peticiones.
+- Si faltan campos, el panel lo maneja: calcula el total cuando puede y muestra "unknown" o "no price data" cuando no hay dato.
+- La carga por ruta solo permite archivos/carpetas dentro de la carpeta `codigo/` (medida de seguridad). Para un archivo externo, cópialo a la carpeta del proyecto o usa "Upload".
 
-> The repo is **private** by default; make it public only if you want others to see it.
+## Widget de Windows (ventana flotante)
 
-## Download Windows widget
+Ventana pequeña, siempre visible, que lee la misma base local de OpenBot (solo lectura). No necesita navegador ni permisos de administrador.
 
-The executable `TokenReaderWidget.exe` is available in the latest GitHub Release. It runs as a small always‑on‑top window showing today’s tokens, a 7‑day mini bar chart, top model, last 3 sessions, Refresh and auto‑refresh (30 s). No admin rights required.
+- **Muestra:** tokens de hoy, tokens totales, modelo principal, gráfico (últimos 7 días / por horas / últimos 30 minutos según el modo) y últimas 3 sesiones.
+- **Modos:** Diario, Por hora y En vivo (el modo En vivo se actualiza cada ~2 segundos; los otros cada ~30 segundos).
+- **Tecnología (verificado en el código):** `customtkinter` (interfaz moderna), `CTkTable` (tabla), `pywinstyles` (estilo oscuro de ventana en Windows 11, opcional; si no está disponible, el widget funciona igual).
 
-## License
+Ejecutar desde código:
+```powershell
+cd ruta\a\token-reader-dashboard\codigo
+.\.venv\Scripts\Activate.ps1
+python widget.py
+```
 
-No license declared in the repo. Do not assume any license; if you need one, add a `LICENSE` file or contact the owner.
+Generar el ejecutable (`.exe`, archivo que se abre con doble clic) con PyInstaller:
+```powershell
+cd ruta\a\token-reader-dashboard\codigo
+.\.venv\Scripts\Activate.ps1
+python -m pip install pyinstaller
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name TokenReaderWidget --collect-all customtkinter --collect-all CTkTable widget.py
+```
+Salida: `dist\TokenReaderWidget.exe` (también se copia a `codigo\TokenReaderWidget.exe`).
 
-## Privacy
+## Límites y notas importantes
 
-All data stays on your machine. The web app and the widget read only local files or the local OpenBot database; nothing is sent anywhere unless you explicitly export a CSV/JSON.
+| Límite | Valor |
+|---|---|
+| Registros máximos por carga | 5000 |
+| Tamaño máximo por subida (Upload) | 10 MB |
+| Carga de carpeta | hasta 200 archivos y 20 MB en total |
+| Carga por ruta | solo dentro de la carpeta `codigo/` |
+| Red | solo escucha en `127.0.0.1` (tu equipo); no envía datos fuera |
+| Widget | solo Windows |
 
----
+- El coste puede mostrarse como "no price data" en modelos gratis/locales (coste 0).
+- Los tokens de caché leída pueden ser la mayor parte del total (se muestran por separado).
+- La descarga del widget desde la interfaz apunta a un repositorio privado (`Sergiobaldi/token-reader-dashboard`). Ese enlace solo funciona para quien tenga acceso al repositorio.
 
-*Built with Python, FastAPI, CustomTkinter, pywinstyles and SQLite. Runs locally, no external services needed for the core flow.*
+## Estructura del proyecto
+
+- `app/openbot_db.py`: lectura de la base de OpenBot (solo lectura) y cálculos.
+- `app/parser.py`: lectura de CSV/JSON y cálculos (fuente Archivos).
+- `app/main.py`: API (servicio local) con FastAPI.
+- `static/`: interfaz web (HTML/CSS/JS).
+- `widget.py`: widget de escritorio para Windows.
+- `sample_data/`: archivos de ejemplo (`usage.csv`, `usage.json`).
+- `tests/`: pruebas automáticas.
+- `.env.example`: plantilla de configuración (referencia).
+
+## Datos de ejemplo
+
+- `sample_data/usage.csv`
+- `sample_data/usage.json`
+
+## Pruebas
+
+```powershell
+cd ruta\a\token-reader-dashboard\codigo
+.\.venv\Scripts\Activate.ps1
+python -m pytest -q
+```
+
+Las pruebas incluyen el lector de OpenBot usando una base SQLite temporal (la base real nunca se modifica).
+
+## Versión actual (verificado en este repositorio)
+
+- Versión en el código: **2.2.0** (`app/main.py`, endpoint `/api/health`).
+- Última versión etiquetada en git: **v2.1.0** (también existe `v2.0.0`).
+- Hay cambios locales sin confirmar relacionados con v2.2.0 (panel/widget). El archivo `ESTADO.md` de la raíz describe la v2.1.0 probada; conviene revisarlo cuando se cierre la v2.2.0.
+
+## Licencia
+
+No encontré un archivo de licencia en el repositorio al momento de redactar este README. No se asume ninguna licencia.
