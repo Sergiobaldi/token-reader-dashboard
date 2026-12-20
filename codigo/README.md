@@ -58,7 +58,9 @@ Open: http://127.0.0.1:8000
 Use the **OpenBot (local DB)** source to see real OpenBot usage, or switch to **Files** to load CSV/JSON.
 
 ## Run the Windows floating widget
-The widget reads the same local OpenBot DB (read-only) and shows a small always-on-top window (today tokens, 7-day mini chart, top model, last 3 sessions). It auto-refreshes every 30 seconds.
+The widget reads the same local OpenBot DB (read-only) and shows a small always-on-top window (today tokens, total tokens, 7-day mini chart, top model, last 3 sessions, last refresh time). It auto-refreshes every 30 seconds.
+
+UI stack: `customtkinter` (modern dark UI), `CTkTable` (recent sessions table), `pywinstyles` (optional Windows 11 dark/rounded title bar; degrades safely).
 
 Run from source:
 ```powershell
@@ -72,7 +74,7 @@ Build the single-file exe (PyInstaller):
 cd C:\Users\sergi\OpenBot\Shared\proyectos\token-reader-dashboard\codigo
 .\.venv\Scripts\Activate.ps1
 python -m pip install pyinstaller
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name TokenReaderWidget widget.py
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name TokenReaderWidget --collect-all customtkinter --collect-all CTkTable widget.py
 ```
 Output: `dist\TokenReaderWidget.exe` (also copied to `codigo\TokenReaderWidget.exe` for release).
 

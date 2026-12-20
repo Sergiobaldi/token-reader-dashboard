@@ -1,13 +1,13 @@
-﻿# Estado - Token Reader Dashboard (v2)
+﻿# Estado - Token Reader Dashboard (v2.1)
 
 ## Estado
-v2 implementada y probada localmente (Windows, Python/FastAPI + UI web estática + widget Windows).
+v2.1 implementada y probada localmente (Windows, Python/FastAPI + UI web estática + widget Windows moderno).
 
-## Qué incluye v2
-- Fuente **OpenBot (local DB, solo lectura)**: endpoint `/api/openbot-usage` lee `C:\Users\sergi\.local\share\opencode\opencode.db` (o `OPENBOT_DB_PATH`) en modo `file:...?mode=ro`, solo columnas `id, model, agent, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, time_created` de `session_v2`. Parsea `model` JSON, agrupa por día/modelo/proveedor, devuelve totales, cache separada, coste (0 = no price data), sesiones recientes y `last_updated`. Nunca escribe en la BD.
-- Fuente **Files (CSV/JSON)** se mantiene (upload o ruta local dentro de la carpeta del proyecto).
-- UI web en inglés más rica: switch OpenBot/Files, tarjetas (total/input/output/cache read/sesiones/coste), tendencia 7/30 días, desglose por modelo, tabla de sesiones recientes, filtros fecha/modelo/proveedor, Refresh, aviso "runs locally, no data sent anywhere". Botón "Download Windows widget" al latest release.
-- Widget flotante Windows (`widget.py`, tkinter, always-on-top): hoy, mini barras 7 días, top model, últimas 3 sesiones, hora de actualización, Refresh y auto-refresh ~30s. Compilado a `TokenReaderWidget.exe` (PyInstaller onefile).
+## Qué incluye v2.1 (cambio visual del widget)
+- Widget flotante rediseñado (`widget.py`) con **CustomTkinter** (tema oscuro moderno, tarjetas redondeadas, Segoe UI), **CTkTable** (tabla real para últimas 3 sesiones) y **pywinstyles** (best-effort: barra de título oscura/esquinas Windows 11; degrada con try/except si no está soportado).
+- Funcionalidad del widget mantenida: lee `opencode.db` **solo lectura** (`file:...?mode=ro`) vía `app.openbot_db.build_openbot_response`/`get_db_path` (sin lógica BD duplicada); muestra Today tokens, Total tokens, Top model, mini gráfico 7 días, últimas 3 sesiones, hora de última actualización; Refresh + auto-refresh 30s; always-on-top; Close; sin admin. Si la BD falla, muestra error claro sin cerrar.
+- Dashboard web v2 se mantiene (OpenBot read-only + Files CSV/JSON).
+- Versión subida a **2.1.0** (`app/main.py` FastAPI/health, README, ESTADO).
 
 ## Cómo ejecutar
 Web:
@@ -18,29 +18,33 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 Widget (desde código): `python widget.py` (con el venv activo). Exe: `dist\TokenReaderWidget.exe` / `codigo\TokenReaderWidget.exe`.
 
+Build exe (PyInstaller, incluye temas CustomTkinter/CTkTable):
+```powershell
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name TokenReaderWidget --collect-all customtkinter --collect-all CTkTable widget.py
+```
+
 ## Prueba real / evidencia
 Ejecutado en esta máquina (Windows, Python 3.12.10, venv del proyecto):
 
-1) Tests automatizados (parser + API + lector OpenBot con SQLite temporal): `.\.venv\Scripts\python -m pytest -q`
-- Resultado: `27 passed, 1 warning in 0.82s` (warning deprecación starlette/anyio, no funcional).
+1) Tests automatizados: `.\.venv\Scripts\python -m pytest -q`
+- Resultado: `27 passed, 1 warning` (deprecación starlette/anyio, no funcional).
 
-2) Prueba real `/api/openbot-usage` contra la BD local real (read-only):
-- Resultado resumido: status 200, sessions=30, input=6106783, output=654903, reasoning=603535, cache_read=117727587, cache_write=0, total=125092808, cost=0.0, has_price_data=False, models=5, top_model=opencode/deepseek-v4.1-flash-free, last_updated=2026-12-20T17:28:16-04:00.
-- Comparación con la referencia medida antes (30 sesiones, input 6,067,753, output 626,337, cache read 115,628,387, cost 0.0): mismas 30 sesiones y cost 0.0; los totales subieron ligeramente porque hubo actividad reciente (last_updated 2026-12-20), coherente con el mismo origen de datos.
+2) Salud API: `/api/health` => `{"ok":true,"service":"token-reader-dashboard","version":"2.1.0"}`.
 
-3) Seguridad (repro verificador anterior, sigue corregido): `POST /api/load-path` con `{"path":".."}` => 400 `Access denied: only paths inside the project folder are allowed (...)`.
+3) Prueba real `/api/openbot-usage` contra BD local real (read-only, sin escribir): status 200, sessions=30, input=6106783, output=654903, reasoning=603535, cache_read=117727587, cache_write=0, total=125092808, cost=0.0, has_price_data=False, top_model=opencode/deepseek-v4.1-flash-free.
 
-4) Widget exe: compilado con PyInstaller (`TokenReaderWidget.exe`, ~18.2 MB) en `codigo/dist/TokenReaderWidget.exe` y copiado a `codigo/TokenReaderWidget.exe`. Lee la misma BD read-only (mismo lector).
+4) Widget exe: compilado con PyInstaller (`--collect-all customtkinter --collect-all CTkTable`), exe en `codigo/TokenReaderWidget.exe` y `codigo/dist/TokenReaderWidget.exe`. Se verificó que arranca (proceso responde) y se cerró después.
 
 ## Archivos clave
+- `codigo/widget.py` (widget v2.1, CustomTkinter + CTkTable + pywinstyles)
 - `codigo/app/openbot_db.py` (lector BD read-only + agregación)
-- `codigo/app/main.py` (API, incluye `/api/openbot-usage`)
-- `codigo/static/index.html`, `codigo/static/app.js`, `codigo/static/styles.css` (UI v2)
-- `codigo/widget.py` (widget flotante)
-- `codigo/tests/test_openbot_db.py` (tests con BD temporal)
-- `codigo/README.md`, `codigo/.env.example`
+- `codigo/app/main.py` (API v2.1)
+- `codigo/static/` (UI web)
+- `codigo/tests/` (tests)
+- `codigo/README.md`, `codigo/requirements.txt`
 
 ## Limitaciones
 - Coste 0 / "no price data" en modelos gratis; cache read domina el total (se muestra separado).
 - El lector solo lee columnas de estadísticas de `session_v2`; no escribe ni expone otras columnas.
+- Estilos pywinstyles (dark/rounded) son best-effort y dependen de Windows 11; en otros casos el widget funciona con el tema CustomTkinter.
 - Carga por ruta de archivos restringida a la carpeta del proyecto (seguridad); límite 5000 registros por carga.
